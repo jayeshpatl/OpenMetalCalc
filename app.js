@@ -17,7 +17,7 @@ function render(){
  Object.entries(defs).forEach(([key,def])=>{let b=document.createElement('button');b.type='button';b.setAttribute('role','tab');b.setAttribute('aria-selected',String(shape===key));b.textContent=def.name;b.onclick=()=>{shape=key;render();};$('tabs').appendChild(b);});
  let html='';
  if(shape==='pipe')html='<label class="field">NB / NPS reference<select id="nb"><option value="">Custom OD and wall</option>'+M.pipeSizes.map(p=>'<option value="'+p.dn+'" '+(p.dn===50?'selected':'')+'>'+p.dn+' NB / '+p.nps+' in</option>').join('')+'</select></label><label class="field">Schedule<select id="schedule">'+['5S','10S','40S','80S'].map(s=>'<option '+(s==='40S'?'selected':'')+'>'+s+'</option>').join('')+'</select></label>';
- html+=defs[shape].fields.map(([k,label,val,min])=>'<label class="field">'+label+'<input id="f_'+k+'" type="number" min="'+(min??0.000001)+'" step="'+(['pieces','n'].includes(k)?'1':'any')+'" value="'+val+'" required></label>').join('');
+ html+=defs[shape].fields.map(([k,label,val,min])=>'<label class="field">'+label+'<input id="f_'+k+'" type="number" min="'+(k==='pieces'?1:(min??0.000001))+'" step="'+(['pieces','n'].includes(k)?'1':'any')+'" value="'+val+'" required></label>').join('');
  html+='<label class="field full">Optional price per kg (any currency)<input id="rate" type="number" min="0" step="any" placeholder="Leave blank for weight only"></label>';
  $('inputs').innerHTML=html;
  if(shape==='pipe'){

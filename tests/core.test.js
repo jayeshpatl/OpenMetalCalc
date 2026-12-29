@@ -20,5 +20,37 @@ test('reducer equals pipe when end diameters equal',()=>near(m.reducer(100,100,5
 test('reducer shell equals independent mean annulus integral',()=>near(m.reducer(100,60,3,100,7.9).kg,Math.PI*3*(80-3)*100*7.9/1e6));
 test('reject invalid reducer',()=>{a.throws(()=>m.reducer(50,60,3,100,7.9));a.throws(()=>m.reducer(100,60,30,100,7.9));});
 test('kg lb round trip',()=>{near(m.lbToKg(1),0.45359237);near(m.lbToKg(m.kgToLb(23)),23);});
-test('BOM totals, mixed pricing and CSV',()=>{const rows=[{shape:'Pipe',dimensions:'60, 3',density:7.9,pieces:4,kg:10,value:500},{shape:'Plate',dimensions:'100',density:7.9,pieces:2,kg:6,value:null}];a.deepEqual(m.bomTotals(rows),{count:2,pieces:6,kg:16,value:500,priced:1});a.match(m.bomCSV(rows),/"60, 3"/);a.match(m.bomCSV(rows),/"6.000000",""/);});
-test('BOM CSV escapes malicious formula strings',()=>a.match(m.bomCSV([{shape:'=IMPORTXML()',dimensions:'"quoted"',density:7.9,pieces:1,kg:1,value:0}]),/"'=IMPORTXML\(\)","""quoted"""/));
+test('BOM totals, mixed pricing and CSV',()=>{
+ const rows=[
+  {code:'PIPE-001',notes:'Main pipe',shape:'Pipe',dimensions:'60, 3',density:7.9,pieces:4,kg:10,value:500},
+  {code:'',notes:'',shape:'Plate',dimensions:'100',density:7.9,pieces:2,kg:6,value:null}
+ ];
+ a.deepEqual(m.bomTotals(rows),{count:2,pieces:6,kg:16,value:500,priced:1});
+ const csv=m.bomCSV(rows);
+ a.match(csv,/item_code.*notes.*shape/);
+ a.match(csv,/"PIPE-001","Main pipe"/);
+ a.match(csv,/"60, 3"/);
+ a.match(csv,/"6.000000",""/);
+});
+
+test('BOM CSV supports old rows without optional fields',()=>{
+ const csv=m.bomCSV([
+  {shape:'Pipe',dimensions:'60, 3',density:7.9,pieces:1,kg:1,value:null}
+ ]);
+ a.match(csv,/"","","Pipe"/);
+});
+
+test('BOM CSV safely escapes quoted and multiline text',()=>{
+ const csv=m.bomCSV([
+  {code:'PART-01',notes:'Part "A", line 1\nline 2',shape:'Pipe',dimensions:'60',density:7.9,pieces:1,kg:1,value:0}
+ ]);
+ a.ok(csv.includes('"Part ""A"", line 1\nline 2"'));
+});
+
+test('BOM CSV protects optional fields from spreadsheet formulas',()=>{
+ const csv=m.bomCSV([
+  {code:'=IMPORTXML()',notes:'  @SUM(1,2)',shape:'Pipe',dimensions:'60',density:7.9,pieces:1,kg:1,value:0}
+ ]);
+ a.ok(csv.includes('"\'=IMPORTXML()"'));
+ a.ok(csv.includes('"\'  @SUM(1,2)"'));
+});

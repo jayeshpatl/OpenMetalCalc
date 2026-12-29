@@ -2,6 +2,80 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpenMetalCalc — Metal weight toolkit</title>
 <style>
 :root{font:15px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#e8f0f2;background:#0c1419;color-scheme:dark;--bg:#111e25;--line:#2a3940;--muted:#a2b5bd;--accent:#59d5b1}*{box-sizing:border-box}body{margin:0}button,select,input{font:inherit}header{border-bottom:1px solid var(--line);padding:24px max(24px,calc((100% - 1130px)/2));display:flex;justify-content:space-between;align-items:center;gap:20px}h1{font-size:22px;margin:0;letter-spacing:-.5px}header p{margin:3px 0 0;color:var(--muted);font-size:13px}.pill{border:1px solid #315e56;color:var(--accent);border-radius:99px;padding:6px 12px;font-size:12px;white-space:nowrap}main{max-width:1178px;padding:30px 24px;margin:auto}h2{margin:0 0 8px;font-size:25px;letter-spacing:-.4px}.sub{color:var(--muted);margin:0 0 22px}.layout{display:grid;grid-template-columns:1.15fr .85fr;gap:20px}.panel{background:var(--bg);border:1px solid var(--line);padding:23px;border-radius:16px}.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 22px}.tabs button{padding:10px 12px;border:1px solid var(--line);background:#0f191e;color:#c6d3d7;border-radius:8px;cursor:pointer}.tabs button[aria-selected=true]{background:#1b3934;color:#8fe6cb;border-color:#408d79;font-weight:600}.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.field{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted)}select,input{width:100%;min-width:0;background:#0c171d;border:1px solid #34464f;color:#fff;border-radius:8px;padding:11px 12px;outline:none}select:focus,input:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.full{grid-column:1/-1}.divider{border-top:1px solid var(--line);margin:20px 0}.btn{border:0;border-radius:9px;background:var(--accent);color:#10251e;font-weight:700;padding:12px 18px;cursor:pointer;min-height:42px}.btn.secondary{background:transparent;color:var(--accent);border:1px solid #43645d}.actions{display:flex;gap:10px;margin-top:21px}.hint{font-size:12px;color:var(--muted);margin:10px 0 0}.metric{background:#0e1a20;border:1px solid var(--line);border-radius:12px;padding:17px;margin:12px 0}.metric strong{font-size:33px;letter-spacing:-.8px;display:block;color:var(--accent);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.metric span{color:var(--muted);font-size:13px}.metric small{font-size:15px;color:#d5e5e7}.details{display:grid;gap:10px;margin:16px 0}.detail{display:flex;justify-content:space-between;gap:14px;border-bottom:1px solid var(--line);padding-bottom:9px;color:var(--muted)}.detail b{color:#e8f0f2;text-align:right;overflow-wrap:anywhere}.error{color:#ffaeae;background:#34242a;padding:12px;border-radius:8px;margin-top:14px}.note{border-left:3px solid #53737b;padding:8px 12px;margin:16px 0;color:var(--muted);font-size:12px}.reference{margin-top:22px}.bom{margin-top:22px}.table-scroll{overflow:auto;max-width:100%}table{border-collapse:collapse;width:100%;font-size:13px;min-width:640px}th,td{text-align:left;vertical-align:top;padding:10px;border-bottom:1px solid var(--line)}th{color:var(--muted);white-space:nowrap}.compact{font-size:12px;padding:6px 9px;min-height:0}.btn:disabled{opacity:.45;cursor:not-allowed}.bom-summary{display:flex;flex-wrap:wrap;gap:12px;align-items:baseline;margin-top:15px}.bom-summary strong{font-size:24px;color:var(--accent)}.reference summary{cursor:pointer;color:var(--accent);font-weight:600}.reference a{color:var(--accent);overflow-wrap:anywhere}footer{max-width:1178px;margin:0 auto;padding:18px 24px;color:var(--muted);font-size:12px;border-top:1px solid var(--line)}@media(max-width:800px){.layout{grid-template-columns:1fr}header{padding:20px}main{padding:20px 14px}.panel{padding:18px}.fields{gap:12px}.metric strong{font-size:28px}}@media(max-width:400px){.fields{grid-template-columns:1fr}.pill{display:none}}
+
+@media print {
+  @page {
+    margin: 12mm;
+  }
+
+  :root {
+    color-scheme: light;
+    color: #111;
+    background: #fff;
+    --muted: #333;
+    --accent: #111;
+    --line: #aaa;
+  }
+
+  header, main, footer {
+    padding: 0;
+    max-width: none;
+  }
+
+  main > :not(.bom),
+  .pill,
+  .bom .sub,
+  .bom .actions,
+  .bom th:last-child,
+  .bom td:last-child {
+    display: none;
+  }
+
+  .bom {
+    background: #fff;
+    border: 0;
+    padding: 0;
+  }
+
+  .bom .table-scroll {
+    overflow: visible;
+  }
+
+  .bom table {
+    width: 100%;
+    min-width: 0;
+    font-size: 10pt;
+    table-layout: fixed;
+  }
+
+  .bom th, .bom td {
+    padding: 6px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+    .bom th {
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+
+  .bom thead {
+    display: table-header-group;
+  }
+
+  .bom tr, .bom-summary {
+    break-inside: avoid;
+  }
+
+.bom th:nth-child(1) { width: 18%; }
+.bom th:nth-child(2) { width: 32%; }
+.bom th:nth-child(3) { width: 12%; }
+.bom th:nth-child(4) { width: 10%; }
+.bom th:nth-child(5) { width: 16%; }
+.bom th:nth-child(6) { width: 12%; }
+}
+
 </style></head>
 <body><header><div><h1>OpenMetalCalc</h1><p>Open-source industrial material calculator</p></div><span class="pill">Offline · v0.2</span></header>
 <main><h2>Calculate material weight</h2><p class="sub">Choose a shape, enter dimensions and calculate a theoretical mass using material density.</p><div class="layout"><section class="panel">

@@ -362,6 +362,97 @@ async function checkSavedList(browser){
   }
 }
 
+async function checkProject(browser){
+  for(const filename of ['index.html','OpenMetalCalc.html']){
+    const context=await browser.newContext({viewport:{width:375,height:812},acceptDownloads:true});
+    try{
+      const p=await context.newPage();
+      const errors=[];p.on('pageerror',e=>errors.push(e.message));
+      await p.goto(pathToFileURL(path.resolve(__dirname,'..',filename)).href);
+      const status=p.locator('#projectStatus'),rows=p.locator('#bomRows tr');
+      const add=()=>p.getByRole('button',{name:'Add to list'}).click();
+      const tab=name=>p.getByRole('tab',{name,exact:true}).click();
+      const state=()=>p.evaluate(()=>[...document.querySelectorAll('#calc input, #calc select')].map(e=>e.id+'='+e.value).concat(
+        document.querySelector('[role=tab][aria-selected=true]').textContent,document.querySelector('#mainValue').textContent,document.querySelector('#bomRows').innerText));
+      const save=async()=>{
+        const [file]=await Promise.all([p.waitForEvent('download'),p.getByRole('button',{name:'Save project'}).click()]);
+        assert.equal(file.suggestedFilename(),'openmetalcalc-project.json');
+        return readFile(await file.path(),'utf8');
+      };
+      // Chooses a file with this text, and answers the question if the page asks one.
+      const open=async(text,answer)=>{
+        let asked=null;
+        const dialog=d=>{asked=d.message();return answer?d.accept():d.dismiss();};
+        p.on('dialog',dialog);
+        await status.evaluate(e=>{e.textContent='waiting';});
+        const [chooser]=await Promise.all([p.waitForEvent('filechooser'),p.getByRole('button',{name:'Open project'}).click()]);
+        await chooser.setFiles({name:'project.json',mimeType:'application/json',buffer:Buffer.from(text)});
+        await p.waitForFunction(()=>document.querySelector('#projectStatus').textContent!=='waiting');
+        p.off('dialog',dialog);
+        return asked;
+      };
+
+      // Every shape comes back with the inputs, the material and the price it was saved with.
+      const names=await p.getByRole('tab').allInnerTexts();
+      for(const [i,name] of names.entries()){
+        await tab(name);
+        await p.locator('#f_pieces').fill(String(i+2));
+        await p.locator('#material').selectOption({index:i%11});
+        await p.locator('#rate').fill(i%2?'0':'12.5');
+        if(name==='Pipe / tube'){await p.locator('#nb').selectOption('200');await p.locator('#schedule').selectOption('80S');}
+        else if(i%2)await p.locator('#density').fill('7.123');
+        await add();
+        const before=await state(),text=await save();
+        await tab(names[(i+1)%names.length]);
+        await p.locator('#clearBOM').click();
+        const elsewhere=await state();
+        assert.match(await open(text,false),/^Replace /);
+        assert.deepEqual(await state(),elsewhere,filename+' keeps everything when the answer is no');
+        assert.match(await open(text,true),/^Replace /);
+        assert.deepEqual(await state(),before,filename+' '+name);
+      }
+      await tab('Pipe / tube');
+      await p.locator('#f_od').fill('61');
+      const custom=await state(),good=await save();
+      await tab('Round bar');
+      await open(good,true);
+      assert.deepEqual(await state(),custom);
+      assert.equal(await p.locator('#schedule').isDisabled(),true);
+
+      // Nothing changes, and nothing is asked, when the file has anything wrong with it.
+      const change=f=>{const d=JSON.parse(good);f(d);return JSON.stringify(d);};
+      for(const [text,why] of [
+        ['{',/not valid JSON/],
+        ['{"version":1,"rows":[]}',/not an OpenMetalCalc project/],
+        [change(d=>{d.version=2;}),/unknown version/],
+        [change(d=>{d.inputs.shape='constructor';}),/no such shape/],
+        [change(d=>{delete d.inputs.fields.t;}),/Wall thickness \(mm\) is missing/],
+        [change(d=>{d.inputs.fields.t=40;}),/half the outside diameter/],
+        [change(d=>{d.inputs.fields.pieces=1.5;}),/whole number/],
+        [change(d=>{d.rows[0].shape={};}),/Line 1 /],
+        [' '.repeat(3e6+1),/larger than 3 MB/]
+      ]){
+        assert.equal(await open(text,true),null);
+        assert.match(await status.innerText(),why);
+        assert.deepEqual(await state(),custom);
+      }
+
+      // Text from the file is only shown as text, and the opened list is the one that is kept in the browser.
+      await p.locator('#keepBOM').check();
+      await open(change(d=>{d.rows=[{...d.rows[0],shape:'<img src=x onerror=alert(1)>'}];}),true);
+      assert.equal(await rows.locator('td').first().innerText(),'<img src=x onerror=alert(1)>');
+      assert.equal(JSON.parse(await p.evaluate(()=>localStorage.getItem('openmetalcalc.bom'))).rows.length,1);
+      assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+
+      // Inputs that cannot be calculated are not saved.
+      await p.locator('#f_od').fill('');
+      await p.getByRole('button',{name:'Save project'}).click();
+      assert.match(await status.innerText(),/^The project was not saved\. Outer diameter/);
+      assert.deepEqual(errors,[]);
+    }finally{await context.close();}
+  }
+}
+
 (async()=>{
   const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
   try{
@@ -411,6 +502,7 @@ async function checkSavedList(browser){
     await checkPieces(browser);
     await checkTubeClearance(browser);
     await checkSavedList(browser);
+    await checkProject(browser);
     console.log('Browser smoke tests passed (including Pieces on all shapes, both builds and viewports).');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

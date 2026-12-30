@@ -50,10 +50,10 @@ function render(){
  calculate();
 }
 const val=k=>$('f_'+k).value;
-function calculate(){
- $('error').hidden=true;let d=$('density').value,quantity,total,result,rows=[],unitsKg,perM=null;
- try{
-  quantity=M.integer(val('pieces'),'Pieces');
+// What the page shows for these inputs. An opened project is checked with it before it replaces anything.
+function measure(shape,val,d,rate){
+  let total,result,rows=[],unitsKg,perM=null;
+  const quantity=M.integer(val('pieces'),'Pieces');
   if(shape==='pipe'){result=M.pipe(val('od'),val('t'),d);rows.push(['Inside diameter',fmt(result.id,2)+' mm']);}
   else if(shape==='rhs'){result=M.rectangular(val('w'),val('h'),val('t'),d);}
   else if(shape==='bar'){result=M.bar(val('od'),d);}
@@ -74,7 +74,13 @@ function calculate(){
   if(result.kgPerM!==undefined){perM=result.kgPerM;unitsKg=perM*M.num(val('length'),'Length');total=M.mass(val('length'),perM,quantity);rows.push(['Cross-section',fmt(result.area,2)+' mm²'],['Weight per metre',fmt(perM)+' kg/m'],['Total length',fmt(Number(val('length'))*quantity)+' m']);}
   else{unitsKg=result.kg;total=unitsKg*quantity;}
   rows.push(['Weight per piece',fmt(unitsKg)+' kg'],['Quantity',String(quantity)],['Density',fmt(Number(d),2)+' g/cm³']);
-  let price=$('rate').value===''?null:total*M.num($('rate').value,'Rate',0,true);if(price!==null)rows.push(['Estimated total value',fmt(price,2)+' (input currency)']);
+  const price=rate===''?null:total*M.num(rate,'Rate',0,true);if(price!==null)rows.push(['Estimated total value',fmt(price,2)+' (input currency)']);
+  return {total,rows,unitsKg,perM,quantity,price};
+}
+function calculate(){
+ $('error').hidden=true;const d=$('density').value;
+ try{
+  const {total,rows,unitsKg,perM,quantity,price}=measure(shape,val,d,$('rate').value);
   $('mainValue').textContent=fmt(total)+' kg';$('mainLabel').textContent=shape==='perforated'?'Total theoretical net weight':'Total theoretical weight';$('details').replaceChildren();
   rows.forEach(([k,v])=>{let el=document.createElement('div');el.className='detail';let a=document.createElement('span');a.textContent=k;let b=document.createElement('b');b.textContent=v;el.append(a,b);$('details').append(el);});
   $('inverseWrap').hidden=perM===null;last={shape:defs[shape].name,total,rows,perM,pieces:quantity,density:Number(d),value:price,unitsKg,dimensions:defs[shape].fields.filter(([k])=>k!=='pieces').map(([k,label])=>label+': '+val(k)).join('; ')};inverse();updatePiecesFit();
@@ -154,7 +160,54 @@ function renderBOM(){
 $('groupBOM').onchange=renderBOM;
 $('addBOM').onclick=()=>{calculate();if(!last)return;bom.push({material:M.materials[$('material').value]?.name,shape:last.shape,dimensions:last.dimensions,density:last.density,pieces:last.pieces,kg:last.total,value:last.value});renderBOM();$('bomStatus').textContent='Line added.';};
 $('clearBOM').onclick=()=>{bom=[];renderBOM();$('bomStatus').textContent='List cleared.';};
-$('export').onclick=()=>{const blob=new Blob([M.bomCSV(bom)],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);let a=document.createElement('a');a.href=url;a.download='openmetalcalc-bom.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+function download(name,type,text){const blob=new Blob([text],{type});const url=URL.createObjectURL(blob);let a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+$('export').onclick=()=>download('openmetalcalc-bom.csv','text/csv;charset=utf-8',M.bomCSV(bom));
+const lines=n=>n+(n===1?' line':' lines');
+$('saveProject').onclick=()=>{
+  calculate();
+  if(!last){$('projectStatus').textContent='The project was not saved. '+$('error').textContent;return;}
+  const inputs={shape,fields:Object.fromEntries(defs[shape].fields.map(([k])=>[k,Number(val(k))])),
+    material:M.materials[$('material').value]?.name??null,density:last.density,rate:$('rate').value===''?null:Number($('rate').value)};
+  try{download('openmetalcalc-project.json','application/json',M.projectToJSON(inputs,bom));}
+  catch(e){$('projectStatus').textContent='The project was not saved. '+e.message;return;}
+  $('projectStatus').textContent='Project saved with '+lines(bom.length)+'.';
+};
+$('openProject').onclick=()=>$('projectFile').click();
+$('projectFile').onchange=async()=>{
+  const file=$('projectFile').files[0];
+  if(!file)return;
+  let project;
+  try{
+    // At most three bytes for each of the 1,000,000 characters a project may have.
+    if(file.size>3e6)throw new Error('The file is larger than 3 MB.');
+    project=M.projectFromJSON(await file.text());
+    const {shape,fields,density,rate}=project.inputs;
+    if(!Object.hasOwn(defs,shape))throw new Error('This version has no such shape.');
+    for(const [k,label] of defs[shape].fields)if(!Object.hasOwn(fields,k))throw new Error(label+' is missing.');
+    measure(shape,k=>fields[k],density,rate??'');
+  }catch(e){$('projectStatus').textContent='The project was not opened. '+e.message;return;}
+  finally{$('projectFile').value='';}
+  if(!confirm('Replace the current inputs and the material list ('+lines(bom.length)+') with this project ('+defs[project.inputs.shape].name+', '+lines(project.rows.length)+')?')){
+    $('projectStatus').textContent='The project was not opened.';return;
+  }
+  showInputs(project.inputs);
+  bom=project.rows;renderBOM();$('bomStatus').textContent='';
+  $('projectStatus').textContent='Project opened with '+lines(bom.length)+'.';
+};
+function showInputs({shape:key,fields,material,density,rate}){
+  shape=key;render();
+  for(const [k] of defs[shape].fields)$('f_'+k).value=fields[k];
+  if(shape==='pipe'){
+    // The nominal size is not in the file: it follows from the outside diameter and the wall.
+    const size=M.pipeSizes.find(p=>p.od===fields.od&&Object.values(p.walls).includes(fields.t));
+    $('nb').value=size?.dn??'';$('schedule').disabled=!size;
+    if(size)$('schedule').value=Object.keys(size.walls).find(s=>size.walls[s]===fields.t);
+  }
+  $('rate').value=rate??'';
+  const known=M.materials.findIndex(m=>m.name===material&&m.density===density);
+  $('material').value=known<0?'custom':known;materialChange();
+  $('density').value=density;calculate();
+}
 // A list left by an earlier visit is never overwritten: it has to be restored or deleted before saving starts again.
 const savedKey='openmetalcalc.bom';
 let saving=false;

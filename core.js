@@ -131,9 +131,10 @@
   }
   function csvCell(value){const s=String(value??'');const safe=/^[\s]*[=+@-]|^[\t\r\n]/.test(s)?"'"+s:s;return '"'+safe.replace(/"/g,'""')+'"';}
   function bomCSV(rows){bomTotals(rows);const header=['shape','dimensions','density_g_cm3','pieces','theoretical_mass_kg','estimated_value'];return [header.map(csvCell).join(','),...rows.map(r=>[r.shape,r.dimensions,r.density,r.pieces,Number(r.kg).toFixed(6),r.value===null||r.value===undefined?'':Number(r.value).toFixed(2)].map(csvCell).join(','))].join('\r\n')+'\r\n';}
+  const savedRows=rows=>rows.map(({material,code,notes,shape,dimensions,density,pieces,kg,value})=>({material,code,notes,shape,dimensions,density,pieces,kg,value}));
   // Saving checks the list with the reader, so that a list is never saved that could not be restored.
   function bomToJSON(rows){
-    const text=JSON.stringify({version:1,rows:rows.map(({material,code,notes,shape,dimensions,density,pieces,kg,value})=>({material,code,notes,shape,dimensions,density,pieces,kg,value}))});
+    const text=JSON.stringify({version:1,rows:savedRows(rows)});
     bomFromJSON(text);
     return text;
   }
@@ -142,8 +143,32 @@
     let data;
     try{data=JSON.parse(text);}catch(e){throw new Error('The saved list is not valid JSON.');}
     if(data?.version!==1||!Array.isArray(data.rows))throw new Error('The saved list has an unknown format.');
-    if(data.rows.length>1000)throw new Error('The list has more than 1000 lines.');
-    const rows=data.rows.map((row,i)=>{
+    return checkRows(data.rows);
+  }
+  // A project is the inputs of the calculator and the list. The page checks that the shape exists and can be calculated.
+  function projectToJSON(inputs,rows){
+    const text=JSON.stringify({format:'openmetalcalc-project',version:1,inputs,rows:savedRows(rows)});
+    projectFromJSON(text);
+    return text;
+  }
+  function projectFromJSON(text){
+    if(text.length>1e6)throw new Error('The project is longer than 1,000,000 characters.');
+    let data;
+    try{data=JSON.parse(text);}catch(e){throw new Error('The file is not valid JSON.');}
+    if(data?.format!=='openmetalcalc-project')throw new Error('The file is not an OpenMetalCalc project.');
+    if(data.version!==1)throw new Error('The project has an unknown version.');
+    const {shape,fields,material,density,rate}=data.inputs??{};
+    if(typeof shape!=='string'||fields===null||typeof fields!=='object'||(material!==null&&typeof material!=='string'))throw new Error('The inputs of the project are incomplete.');
+    if([density,...Object.values(fields)].some(n=>typeof n!=='number')||(rate!==null&&typeof rate!=='number'))throw new Error('The inputs of the project must be numbers.');
+    num(density,'Density');
+    for(const n of Object.values(fields))num(n,'Every input of the project',0,true);
+    if(rate!==null)num(rate,'Rate',0,true);
+    if(!Array.isArray(data.rows))throw new Error('The project has no material list.');
+    return {inputs:{shape,fields,material,density,rate},rows:checkRows(data.rows)};
+  }
+  function checkRows(list){
+    if(list.length>1000)throw new Error('The list has more than 1000 lines.');
+    const rows=list.map((row,i)=>{
       const line='Line '+(i+1)+' ';
       const {shape,dimensions,density,pieces,kg,value}=row??{};
       if(typeof shape!=='string'||typeof dimensions!=='string')throw new Error(line+'shape and dimensions must be text.');
@@ -163,5 +188,5 @@
     if(!Number.isSafeInteger(totals.pieces)||!Number.isFinite(totals.kg)||!Number.isFinite(totals.value))throw new Error('The totals of the list are too large.');
     return rows;
   }
-  return {tubeClearance,materials,pipeSizes,pipe,rectangular,bar,solidRectangular,hexBar,bend,reducer,plate,perforatedPlate,plateYield,flange,mass,lengthFromMass,piecesFromMass,pipeLookup,mmToIn,inToMm,kgToLb,lbToKg,bomTotals,bomGroups,bomCSV,bomToJSON,bomFromJSON,integer,num};
+  return {tubeClearance,materials,pipeSizes,pipe,rectangular,bar,solidRectangular,hexBar,bend,reducer,plate,perforatedPlate,plateYield,flange,mass,lengthFromMass,piecesFromMass,pipeLookup,mmToIn,inToMm,kgToLb,lbToKg,bomTotals,bomGroups,bomCSV,bomToJSON,bomFromJSON,projectToJSON,projectFromJSON,integer,num};
 });

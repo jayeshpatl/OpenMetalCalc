@@ -149,6 +149,32 @@ test('a saved list with one bad line is rejected whole',()=>{
   for(const row of [null,3,[],'x'])a.throws(()=>m.bomFromJSON(save(row)),/^Error: Line 2 /);
   for(const text of ['','{','null','[]','{"version":1}','{"version":2,"rows":[]}'])a.throws(()=>m.bomFromJSON(text),/^Error: The saved list /);
 });
+const project={shape:'pipe',fields:{od:60.32,t:3.91,length:1.5,pieces:2},material:'Stainless 304 / 304L',density:7.9,rate:0};
+test('a project comes back unchanged',()=>{
+  const rows=[{material:'Steel',code:'PL-01',notes:'<b>"x"</b>',shape:'Plate',dimensions:'',density:7.85,pieces:1,kg:0.1+0.2,value:null}];
+  a.deepEqual(m.projectFromJSON(m.projectToJSON(project,rows)),{inputs:project,rows});
+  const custom={...project,fields:{od:1e-7},material:null,rate:null};
+  a.deepEqual(m.projectFromJSON(m.projectToJSON(custom,[])),{inputs:custom,rows:[]});
+});
+test('a project with anything invalid is rejected whole, and not saved either',()=>{
+  const line={shape:'Bar',dimensions:'',density:7.9,pieces:1,kg:1,value:null};
+  const text=(inputs,rows=[line],more={})=>JSON.stringify({format:'openmetalcalc-project',version:1,inputs,rows,...more});
+  a.equal(m.projectFromJSON(text(project)).rows.length,1);
+  for(const bad of [{shape:1},{fields:null},{fields:'x'},{fields:{od:'60'}},{fields:{od:null}},{fields:{od:-1}},{material:1},{density:0},{density:'7.9'},{rate:-1},{rate:'5'}]){
+    a.throws(()=>m.projectFromJSON(text({...project,...bad})),JSON.stringify(bad));
+    a.throws(()=>m.projectToJSON({...project,...bad},[line]),JSON.stringify(bad));
+  }
+  for(const inputs of [undefined,null,3,[],{}])a.throws(()=>m.projectFromJSON(text(inputs)),/^Error: The inputs /);
+  a.throws(()=>m.projectFromJSON(text(project).replace('60.32','1e400')),/^Error: Every input /);
+  a.throws(()=>m.projectFromJSON(text(project,[line,{...line,kg:-1}])),/^Error: Line 2 /);
+  a.throws(()=>m.projectFromJSON(text(project,Array(1001).fill(line))),/more than 1000 lines/);
+  a.throws(()=>m.projectFromJSON(text(project,null)),/no material list/);
+  a.throws(()=>m.projectFromJSON(text(project,[],{version:2})),/unknown version/);
+  a.throws(()=>m.projectFromJSON(text(project,[],{format:undefined})),/not an OpenMetalCalc project/);
+  a.throws(()=>m.projectFromJSON('{"version":1,"rows":[]}'),/not an OpenMetalCalc project/);
+  for(const other of ['','{'])a.throws(()=>m.projectFromJSON(other),/not valid JSON/);
+  a.throws(()=>m.projectToJSON(project,[{...line,dimensions:'x'.repeat(1e6)}]),/longer than/);
+});
 test('BOM CSV escapes malicious formula strings',()=>a.match(m.bomCSV([{shape:'=IMPORTXML()',dimensions:'"quoted"',density:7.9,pieces:1,kg:1,value:0}]),/"'=IMPORTXML\(\)","""quoted"""/));
 
 test('available mass to whole pieces, with remainder and decimal fit',()=>{a.deepEqual(m.piecesFromMass(320,150),{count:2,remainderKg:20});a.deepEqual(m.piecesFromMass(2,3),{count:0,remainderKg:2});a.deepEqual(m.piecesFromMass(0,3),{count:0,remainderKg:0});a.equal(m.piecesFromMass(0.3,0.1).count,3);a.equal(m.piecesFromMass(299.99,150).count,1);for(const [kg,unit] of [[-1,3],[10,0],[10,-2],['',3],[Infinity,3],[1e20,1]])a.throws(()=>m.piecesFromMass(kg,unit));});

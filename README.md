@@ -32,7 +32,7 @@ For a complete example with a material list and CSV export, see the [worked work
 - Solid round, square, rectangular and hex bars; custom plates (width, length, thickness); ideal pipe bends and straight concentric reducer shells.
 - Product-family navigation: pipes/tubes, butt-weld fittings, forged fittings, flanges, plates/sheets and rods/bars. Planned subtypes are explicitly labelled and are not selectable calculators.
 - Mass-to-length, available mass to whole pieces and remainder, mm-to-inch and kg-to-lb conversion.
-- Material/BOM list with CSV export and formula-injection protection for text cells. It can be kept in the browser on request.
+- Material/BOM list with CSV export and formula-injection protection for text cells. It can be kept in the browser on request, or saved to a project file.
   Select **Group by material and shape** to see piece, mass and priced-value subtotals across sizes. Custom densities stay separate from named materials and use their unrounded g/cm³ values. A blank price is excluded, while a zero price counts. Use one currency throughout. Switch grouping off to edit the list. CSV always contains the original lines.
 - Typical editable density inputs, piece quantity and optional price per kg.
 
@@ -47,6 +47,27 @@ The list is gone when the page is closed or reloaded, unless **Keep this list in
 Anyone who uses the same browser profile can see a saved list. A browser may also delete it, for example when site data is cleared or a private window is closed, so export a CSV for your records. When the list is open in two tabs, only the tab that changed it last goes on saving. The other one saves again once you tick the box or restore the list there.
 
 A saved list has at most 1000 lines and 1,000,000 characters, and its totals must be numbers the browser can hold. A list beyond that is not saved, and the page says so.
+
+### Project files
+
+**Save project** downloads `openmetalcalc-project.json`: the shape, its dimensions, the material, the density, the price per kg and the material list. **Open project** reads such a file and asks before it replaces the current inputs and list. The file stays on your device; nothing is sent anywhere. The blank yield, tube clearance, available weights and unit converter are not in it.
+
+The page checks the whole file first. If a value is missing or out of range, or the shape can't be calculated, nothing changes and the page says why. The limits are those of a saved list: 1000 lines and 1,000,000 characters. If **Keep this list in this browser** is ticked, the opened list replaces the one saved there.
+
+```json
+{
+  "format": "openmetalcalc-project",
+  "version": 1,
+  "inputs": {
+    "shape": "bar",
+    "fields": { "od": 50, "length": 1, "pieces": 2 },
+    "material": "Carbon steel (typical)",
+    "density": 7.85,
+    "rate": null
+  },
+  "rows": []
+}
+```
 
 ### Perforated sheet
 

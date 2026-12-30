@@ -116,11 +116,12 @@
 <p id="tubeFitResult" role="status" aria-live="polite"></p>
 <p class="note">Nominal geometry only. Actual fit depends on dimensional tolerances, ovality and surface condition. No fit certification.</p>
 </section>
-<section class="panel bom"><h2>Material list</h2><p class="sub">Build a bill of materials, then export it as CSV. Closing the page discards the list unless you keep it in this browser.</p>
+<section class="panel bom"><h2>Material list</h2><p class="sub">Build a bill of materials, then export it as CSV. A project file holds the list and the calculator's inputs. Closing the page discards the list unless you keep it in this browser.</p>
 <label class="bom-group"><input type="checkbox" id="groupBOM" aria-controls="bomRows">Group by material and shape</label>
 <p class="hint" id="groupHint" hidden>Each row combines sizes. Values include priced lines only. Turn grouping off to remove a line. CSV always exports the original lines.</p>
 <div id="bomEmpty" class="hint">No lines added yet.</div><div class="table-scroll"><table><thead><tr><th>Shape</th><th id="bomColumn">Dimensions</th><th>Density</th><th>Pieces</th><th>Mass (kg)</th><th>Value</th><th></th></tr></thead><tbody id="bomRows"></tbody></table></div>
 <div class="bom-summary"><strong id="bomTotal">0 kg</strong><span id="bomCount"></span><span class="hint" id="bomValue"></span></div><div class="actions"><button class="btn" id="export" type="button">Export CSV</button><button class="btn secondary" id="clearBOM" type="button">Clear list</button><span id="bomStatus" class="hint" role="status"></span></div>
+<div class="actions keep" role="group" aria-label="Project file"><button class="btn secondary" id="saveProject" type="button">Save project</button><button class="btn secondary" id="openProject" type="button">Open project</button><input type="file" id="projectFile" accept=".json,application/json" aria-label="Project file" hidden><span id="projectStatus" class="hint" role="status"></span></div>
 <div class="actions keep" role="group" aria-label="Saved list"><label id="keepField"><input type="checkbox" id="keepBOM"> Keep this list in this browser</label><button class="btn secondary" id="restoreBOM" type="button" hidden>Restore saved list</button><button class="btn secondary" id="deleteSaved" type="button" hidden>Delete saved list</button><span id="keepStatus" class="hint" role="status"></span></div></section><details class="panel reference"><summary>Unit converter and reference notes</summary><div class="fields" style="margin-top:15px"><label class="field">Millimetres<input id="mm" type="number" min="0" step="any" value="25.4"></label><label class="field">Inches<input id="inches" type="number" min="0" step="any" value="1"></label><label class="field">Kilograms<input id="kg" type="number" min="0" step="any" value="1"></label><label class="field">Pounds<input id="lb" type="number" min="0" step="any" value="2.20462262"></label></div><p class="hint">25.4 mm = 1 inch exactly. NB/DN and NPS are nominal pipe designations, not a direct physical inch conversion.</p><p class="hint">Nominal stainless-steel pipe dimensions are provided for reference only. Verify the applicable standard, edition and material specification before procurement.</p></details>
 <section id="developer-demo" class="panel demo-promo" aria-labelledby="demo-title"><video controls preload="none" playsinline width="960" height="540" poster="media/developer-demo.jpg" aria-label="OpenMetalCalc developer walkthrough"><source src="media/developer-demo.mp4" type="video/mp4">Your browser does not support embedded video.</video><div><h2 id="demo-title">Build OpenMetalCalc with us</h2><p class="sub">See the calculator in action and explore the upcoming features. Open source and MIT licensed.</p><div class="actions"><a class="btn" href="https://github.com/jayeshpatl/OpenMetalCalc/issues">Find an open issue</a><a class="btn secondary" href="https://github.com/jayeshpatl/OpenMetalCalc">View source</a></div><p class="hint">57-second demo · <a href="https://jayeshpatl.github.io/OpenMetalCalc/media/developer-demo.mp4">Open video online</a></p></div></section>
 </main><footer>OpenMetalCalc · Independent community project · Theoretical mass only · MIT-licensed source</footer>
@@ -257,9 +258,10 @@
   }
   function csvCell(value){const s=String(value??'');const safe=/^[\s]*[=+@-]|^[\t\r\n]/.test(s)?"'"+s:s;return '"'+safe.replace(/"/g,'""')+'"';}
   function bomCSV(rows){bomTotals(rows);const header=['shape','dimensions','density_g_cm3','pieces','theoretical_mass_kg','estimated_value'];return [header.map(csvCell).join(','),...rows.map(r=>[r.shape,r.dimensions,r.density,r.pieces,Number(r.kg).toFixed(6),r.value===null||r.value===undefined?'':Number(r.value).toFixed(2)].map(csvCell).join(','))].join('\r\n')+'\r\n';}
+  const savedRows=rows=>rows.map(({material,code,notes,shape,dimensions,density,pieces,kg,value})=>({material,code,notes,shape,dimensions,density,pieces,kg,value}));
   // Saving checks the list with the reader, so that a list is never saved that could not be restored.
   function bomToJSON(rows){
-    const text=JSON.stringify({version:1,rows:rows.map(({material,code,notes,shape,dimensions,density,pieces,kg,value})=>({material,code,notes,shape,dimensions,density,pieces,kg,value}))});
+    const text=JSON.stringify({version:1,rows:savedRows(rows)});
     bomFromJSON(text);
     return text;
   }
@@ -268,8 +270,32 @@
     let data;
     try{data=JSON.parse(text);}catch(e){throw new Error('The saved list is not valid JSON.');}
     if(data?.version!==1||!Array.isArray(data.rows))throw new Error('The saved list has an unknown format.');
-    if(data.rows.length>1000)throw new Error('The list has more than 1000 lines.');
-    const rows=data.rows.map((row,i)=>{
+    return checkRows(data.rows);
+  }
+  // A project is the inputs of the calculator and the list. The page checks that the shape exists and can be calculated.
+  function projectToJSON(inputs,rows){
+    const text=JSON.stringify({format:'openmetalcalc-project',version:1,inputs,rows:savedRows(rows)});
+    projectFromJSON(text);
+    return text;
+  }
+  function projectFromJSON(text){
+    if(text.length>1e6)throw new Error('The project is longer than 1,000,000 characters.');
+    let data;
+    try{data=JSON.parse(text);}catch(e){throw new Error('The file is not valid JSON.');}
+    if(data?.format!=='openmetalcalc-project')throw new Error('The file is not an OpenMetalCalc project.');
+    if(data.version!==1)throw new Error('The project has an unknown version.');
+    const {shape,fields,material,density,rate}=data.inputs??{};
+    if(typeof shape!=='string'||fields===null||typeof fields!=='object'||(material!==null&&typeof material!=='string'))throw new Error('The inputs of the project are incomplete.');
+    if([density,...Object.values(fields)].some(n=>typeof n!=='number')||(rate!==null&&typeof rate!=='number'))throw new Error('The inputs of the project must be numbers.');
+    num(density,'Density');
+    for(const n of Object.values(fields))num(n,'Every input of the project',0,true);
+    if(rate!==null)num(rate,'Rate',0,true);
+    if(!Array.isArray(data.rows))throw new Error('The project has no material list.');
+    return {inputs:{shape,fields,material,density,rate},rows:checkRows(data.rows)};
+  }
+  function checkRows(list){
+    if(list.length>1000)throw new Error('The list has more than 1000 lines.');
+    const rows=list.map((row,i)=>{
       const line='Line '+(i+1)+' ';
       const {shape,dimensions,density,pieces,kg,value}=row??{};
       if(typeof shape!=='string'||typeof dimensions!=='string')throw new Error(line+'shape and dimensions must be text.');
@@ -289,7 +315,7 @@
     if(!Number.isSafeInteger(totals.pieces)||!Number.isFinite(totals.kg)||!Number.isFinite(totals.value))throw new Error('The totals of the list are too large.');
     return rows;
   }
-  return {tubeClearance,materials,pipeSizes,pipe,rectangular,bar,solidRectangular,hexBar,bend,reducer,plate,perforatedPlate,plateYield,flange,mass,lengthFromMass,piecesFromMass,pipeLookup,mmToIn,inToMm,kgToLb,lbToKg,bomTotals,bomGroups,bomCSV,bomToJSON,bomFromJSON,integer,num};
+  return {tubeClearance,materials,pipeSizes,pipe,rectangular,bar,solidRectangular,hexBar,bend,reducer,plate,perforatedPlate,plateYield,flange,mass,lengthFromMass,piecesFromMass,pipeLookup,mmToIn,inToMm,kgToLb,lbToKg,bomTotals,bomGroups,bomCSV,bomToJSON,bomFromJSON,projectToJSON,projectFromJSON,integer,num};
 });
 </script><script>'use strict';
 const M=OpenMetal, $=id=>document.getElementById(id);
@@ -343,10 +369,10 @@ function render(){
  calculate();
 }
 const val=k=>$('f_'+k).value;
-function calculate(){
- $('error').hidden=true;let d=$('density').value,quantity,total,result,rows=[],unitsKg,perM=null;
- try{
-  quantity=M.integer(val('pieces'),'Pieces');
+// What the page shows for these inputs. An opened project is checked with it before it replaces anything.
+function measure(shape,val,d,rate){
+  let total,result,rows=[],unitsKg,perM=null;
+  const quantity=M.integer(val('pieces'),'Pieces');
   if(shape==='pipe'){result=M.pipe(val('od'),val('t'),d);rows.push(['Inside diameter',fmt(result.id,2)+' mm']);}
   else if(shape==='rhs'){result=M.rectangular(val('w'),val('h'),val('t'),d);}
   else if(shape==='bar'){result=M.bar(val('od'),d);}
@@ -367,7 +393,13 @@ function calculate(){
   if(result.kgPerM!==undefined){perM=result.kgPerM;unitsKg=perM*M.num(val('length'),'Length');total=M.mass(val('length'),perM,quantity);rows.push(['Cross-section',fmt(result.area,2)+' mm²'],['Weight per metre',fmt(perM)+' kg/m'],['Total length',fmt(Number(val('length'))*quantity)+' m']);}
   else{unitsKg=result.kg;total=unitsKg*quantity;}
   rows.push(['Weight per piece',fmt(unitsKg)+' kg'],['Quantity',String(quantity)],['Density',fmt(Number(d),2)+' g/cm³']);
-  let price=$('rate').value===''?null:total*M.num($('rate').value,'Rate',0,true);if(price!==null)rows.push(['Estimated total value',fmt(price,2)+' (input currency)']);
+  const price=rate===''?null:total*M.num(rate,'Rate',0,true);if(price!==null)rows.push(['Estimated total value',fmt(price,2)+' (input currency)']);
+  return {total,rows,unitsKg,perM,quantity,price};
+}
+function calculate(){
+ $('error').hidden=true;const d=$('density').value;
+ try{
+  const {total,rows,unitsKg,perM,quantity,price}=measure(shape,val,d,$('rate').value);
   $('mainValue').textContent=fmt(total)+' kg';$('mainLabel').textContent=shape==='perforated'?'Total theoretical net weight':'Total theoretical weight';$('details').replaceChildren();
   rows.forEach(([k,v])=>{let el=document.createElement('div');el.className='detail';let a=document.createElement('span');a.textContent=k;let b=document.createElement('b');b.textContent=v;el.append(a,b);$('details').append(el);});
   $('inverseWrap').hidden=perM===null;last={shape:defs[shape].name,total,rows,perM,pieces:quantity,density:Number(d),value:price,unitsKg,dimensions:defs[shape].fields.filter(([k])=>k!=='pieces').map(([k,label])=>label+': '+val(k)).join('; ')};inverse();updatePiecesFit();
@@ -447,7 +479,54 @@ function renderBOM(){
 $('groupBOM').onchange=renderBOM;
 $('addBOM').onclick=()=>{calculate();if(!last)return;bom.push({material:M.materials[$('material').value]?.name,shape:last.shape,dimensions:last.dimensions,density:last.density,pieces:last.pieces,kg:last.total,value:last.value});renderBOM();$('bomStatus').textContent='Line added.';};
 $('clearBOM').onclick=()=>{bom=[];renderBOM();$('bomStatus').textContent='List cleared.';};
-$('export').onclick=()=>{const blob=new Blob([M.bomCSV(bom)],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);let a=document.createElement('a');a.href=url;a.download='openmetalcalc-bom.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+function download(name,type,text){const blob=new Blob([text],{type});const url=URL.createObjectURL(blob);let a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+$('export').onclick=()=>download('openmetalcalc-bom.csv','text/csv;charset=utf-8',M.bomCSV(bom));
+const lines=n=>n+(n===1?' line':' lines');
+$('saveProject').onclick=()=>{
+  calculate();
+  if(!last){$('projectStatus').textContent='The project was not saved. '+$('error').textContent;return;}
+  const inputs={shape,fields:Object.fromEntries(defs[shape].fields.map(([k])=>[k,Number(val(k))])),
+    material:M.materials[$('material').value]?.name??null,density:last.density,rate:$('rate').value===''?null:Number($('rate').value)};
+  try{download('openmetalcalc-project.json','application/json',M.projectToJSON(inputs,bom));}
+  catch(e){$('projectStatus').textContent='The project was not saved. '+e.message;return;}
+  $('projectStatus').textContent='Project saved with '+lines(bom.length)+'.';
+};
+$('openProject').onclick=()=>$('projectFile').click();
+$('projectFile').onchange=async()=>{
+  const file=$('projectFile').files[0];
+  if(!file)return;
+  let project;
+  try{
+    // At most three bytes for each of the 1,000,000 characters a project may have.
+    if(file.size>3e6)throw new Error('The file is larger than 3 MB.');
+    project=M.projectFromJSON(await file.text());
+    const {shape,fields,density,rate}=project.inputs;
+    if(!Object.hasOwn(defs,shape))throw new Error('This version has no such shape.');
+    for(const [k,label] of defs[shape].fields)if(!Object.hasOwn(fields,k))throw new Error(label+' is missing.');
+    measure(shape,k=>fields[k],density,rate??'');
+  }catch(e){$('projectStatus').textContent='The project was not opened. '+e.message;return;}
+  finally{$('projectFile').value='';}
+  if(!confirm('Replace the current inputs and the material list ('+lines(bom.length)+') with this project ('+defs[project.inputs.shape].name+', '+lines(project.rows.length)+')?')){
+    $('projectStatus').textContent='The project was not opened.';return;
+  }
+  showInputs(project.inputs);
+  bom=project.rows;renderBOM();$('bomStatus').textContent='';
+  $('projectStatus').textContent='Project opened with '+lines(bom.length)+'.';
+};
+function showInputs({shape:key,fields,material,density,rate}){
+  shape=key;render();
+  for(const [k] of defs[shape].fields)$('f_'+k).value=fields[k];
+  if(shape==='pipe'){
+    // The nominal size is not in the file: it follows from the outside diameter and the wall.
+    const size=M.pipeSizes.find(p=>p.od===fields.od&&Object.values(p.walls).includes(fields.t));
+    $('nb').value=size?.dn??'';$('schedule').disabled=!size;
+    if(size)$('schedule').value=Object.keys(size.walls).find(s=>size.walls[s]===fields.t);
+  }
+  $('rate').value=rate??'';
+  const known=M.materials.findIndex(m=>m.name===material&&m.density===density);
+  $('material').value=known<0?'custom':known;materialChange();
+  $('density').value=density;calculate();
+}
 // A list left by an earlier visit is never overwritten: it has to be restored or deleted before saving starts again.
 const savedKey='openmetalcalc.bom';
 let saving=false;

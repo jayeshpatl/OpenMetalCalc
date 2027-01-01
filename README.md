@@ -105,3 +105,5 @@ npm run test:browser
 ```
 
 The browser test is designed for CI; browser execution also requires working browser binaries.
+
+[docs/keyboard-check.md](docs/keyboard-check.md) is a short check by hand, with the keyboard and a screen reader.

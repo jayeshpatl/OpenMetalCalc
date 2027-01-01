@@ -23,19 +23,31 @@ const families=[
 ];
 let shape='pipe',last=null,bom=[];
 const fmt=(x,d=3)=>Number(x).toLocaleString('en-IN',{maximumFractionDigits:d,minimumFractionDigits:d});
-function render(){
- $('tabs').innerHTML='';
+const tabs=()=>[...$('tabs').querySelectorAll('button')];
+function renderTabs(){
  families.forEach(family=>{
   const group=document.createElement('div');group.className='product-group';group.setAttribute('role','group');group.setAttribute('aria-label',family.name);
   const title=document.createElement('div');title.className='product-name';title.textContent=family.name;group.append(title);
   const buttons=document.createElement('div');buttons.className='product-options';
   family.shapes.forEach(key=>{
-   const b=document.createElement('button');b.type='button';b.setAttribute('role','tab');b.setAttribute('aria-selected',String(shape===key));b.textContent=defs[key].name;b.onclick=()=>{shape=key;render();};buttons.append(b);
+   const b=document.createElement('button');b.type='button';b.setAttribute('role','tab');b.textContent=defs[key].name;b.onclick=()=>{shape=key;markTab(b);render();};buttons.append(b);
   });
   if(family.shapes.length)group.append(buttons);
   if(family.planned){const p=document.createElement('p');p.className='planned-types';p.textContent='Planned: '+family.planned;group.append(p);}
   $('tabs').append(group);
  });
+ markTab(tabs()[0]);
+}
+function markTab(chosen){tabs().forEach(b=>{b.setAttribute('aria-selected',String(b===chosen));b.tabIndex=b===chosen?0:-1;});}
+// The arrows only move: choosing a shape resets its dimensions, so that takes Enter, Space or a click.
+$('tabs').addEventListener('keydown',e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+ const all=tabs(),at=all.indexOf(e.target),last=all.length-1;
+ const to={ArrowRight:at+1,ArrowDown:at+1,ArrowLeft:at-1,ArrowUp:at-1,Home:0,End:last}[e.key];
+ if(at<0||to===undefined)return;
+ e.preventDefault();all[to<0?last:to>last?0:to].focus();
+});
+function render(){
  let html='';
  if(shape==='pipe')html='<label class="field">NB / NPS reference<select id="nb"><option value="">Custom OD and wall</option>'+M.pipeSizes.map(p=>'<option value="'+p.dn+'" '+(p.dn===50?'selected':'')+'>'+p.dn+' NB / '+p.nps+' in</option>').join('')+'</select></label><label class="field">Schedule<select id="schedule">'+['5S','10S','40S','80S'].map(s=>'<option '+(s==='40S'?'selected':'')+'>'+s+'</option>').join('')+'</select></label>';
  html+=defs[shape].fields.map(([k,label,val,min])=>'<label class="field">'+label+'<input id="f_'+k+'" type="number" min="'+(k==='pieces'?1:(min??0.000001))+'" step="'+(['pieces','n'].includes(k)?'1':'any')+'" value="'+val+'" required></label>').join('');
@@ -50,6 +62,15 @@ function render(){
  calculate();
 }
 const val=k=>$('f_'+k).value;
+const inputsOf=id=>[...$(id).querySelectorAll('input')];
+// Ties a message to the inputs the browser finds invalid or, when each is valid alone, to all those that do not fit together.
+function tieError(id,failed,inputs,together=inputs){
+ const bad=inputs.filter(e=>!e.validity.valid),tied=!failed?[]:bad.length?bad:together;
+ for(const e of inputs){
+  if(tied.includes(e))e.setAttribute('aria-describedby',id);else e.removeAttribute('aria-describedby');
+  if(failed&&bad.includes(e))e.setAttribute('aria-invalid','true');else e.removeAttribute('aria-invalid');
+ }
+}
 function calculate(){
  $('error').hidden=true;let d=$('density').value,quantity,total,result,rows=[],unitsKg,perM=null;
  try{
@@ -80,11 +101,13 @@ function calculate(){
   $('inverseWrap').hidden=perM===null;last={shape:defs[shape].name,total,rows,perM,pieces:quantity,density:Number(d),value:price,unitsKg,dimensions:defs[shape].fields.filter(([k])=>k!=='pieces').map(([k,label])=>label+': '+val(k)).join('; ')};inverse();updatePiecesFit();
   $('warning').textContent=defs[shape].note+' Theoretical estimate only; verify actual dimensions, density and tolerances before procurement or fabrication. Not for pressure design or certification.';
  }catch(e){$('error').hidden=false;$('error').textContent=e.message;$('mainValue').textContent='—';$('details').replaceChildren();$('inverseWrap').hidden=true;last=null;updatePiecesFit();}
+ tieError('error',last===null,inputsOf('calc'),inputsOf('inputs').filter(e=>e.id!=='rate'));
  updateCut();
 }
 function updateCut(){
   if(shape!=='plate')return;
   const out=$('cutResult');
+  let failed=false;
   try{
     const r=M.plateYield(val('w'),val('l'),$('cutW').value,$('cutL').value,
       $('cutGap').value,$('cutRotation').value==='allow');
@@ -95,16 +118,19 @@ function updateCut(){
       rest+=' ('+fmt(plateKg*r.leftoverMm2/(val('w')*val('l')))+' kg)';
     }
     out.textContent=r.count+(r.count===1?' blank':' blanks')+' ('+layout+'). Leftover '+rest+'.';
-  }catch(e){out.textContent=e.message;}
+  }catch(e){failed=true;out.textContent=e.message;}
+  tieError('cutResult',failed,inputsOf('cut'));
 }
 $('cut').addEventListener('input',updateCut);
 $('cut').addEventListener('submit',e=>{e.preventDefault();updateCut();});
 function inverse(){if(!last||last.perM===null)return;try{$('inverseValue').textContent=fmt(M.lengthFromMass($('inverseKg').value,last.perM))+' m';}catch(e){$('inverseValue').textContent='—';}}
 function updatePiecesFit(){
+  let failed=false;
   $('pieceCount').textContent='—';$('pieceRemainder').textContent='';
-  if(!last)return;
+  if(!last){tieError('pieceRemainder',false,[$('availableMass')]);return;}
   try{const result=M.piecesFromMass($('availableMass').value,last.unitsKg);$('pieceCount').textContent=result.count.toLocaleString('en-IN')+(result.count===1?' piece':' pieces');$('pieceRemainder').textContent=fmt(result.remainderKg)+' kg remaining';}
-  catch(e){$('pieceRemainder').textContent=e.message;}
+  catch(e){failed=true;$('pieceRemainder').textContent=e.message;}
+  tieError('pieceRemainder',failed,[$('availableMass')]);
 }
 $('availableMass').oninput=updatePiecesFit;
 $('material').innerHTML=M.materials.map((x,i)=>'<option value="'+i+'">'+x.name+'</option>').join('')+'<option value="custom">Custom density</option>';
@@ -138,7 +164,7 @@ function renderBOM(){
      const b=document.createElement('button');
      b.type='button';b.className='btn secondary compact';b.textContent='Remove';
      b.setAttribute('aria-label','Remove '+r.shape+' line '+(i+1));
-     b.onclick=()=>{bom.splice(i,1);renderBOM();};
+     b.onclick=()=>{bom.splice(i,1);renderBOM();focusLine(i);$('bomStatus').textContent='Line removed.';};
      action.append(b);
    }
    tr.append(action);$('bomRows').append(tr);
@@ -151,9 +177,11 @@ function renderBOM(){
  $('export').disabled=!bom.length;$('clearBOM').disabled=!bom.length;
  saveBOM();
 }
+// The button that had the focus is gone or disabled: go on at the line in its place, or at the heading of an empty list.
+function focusLine(i){const left=$('bomRows').querySelectorAll('button');(left[Math.min(i,left.length-1)]||$('bomTitle')).focus();}
 $('groupBOM').onchange=renderBOM;
 $('addBOM').onclick=()=>{calculate();if(!last)return;bom.push({material:M.materials[$('material').value]?.name,shape:last.shape,dimensions:last.dimensions,density:last.density,pieces:last.pieces,kg:last.total,value:last.value});renderBOM();$('bomStatus').textContent='Line added.';};
-$('clearBOM').onclick=()=>{bom=[];renderBOM();$('bomStatus').textContent='List cleared.';};
+$('clearBOM').onclick=()=>{bom=[];renderBOM();focusLine(0);$('bomStatus').textContent='List cleared.';};
 $('export').onclick=()=>{const blob=new Blob([M.bomCSV(bom)],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);let a=document.createElement('a');a.href=url;a.download='openmetalcalc-bom.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 // A list left by an earlier visit is never overwritten: it has to be restored or deleted before saving starts again.
 const savedKey='openmetalcalc.bom';
@@ -207,14 +235,16 @@ addEventListener('storage',e=>{
   if(e.key!==savedKey&&e.key!==null)return;
   checkSaved(saving||$('keepStatus').textContent.startsWith(paused)?paused:'');
 });
-render();materialChange();renderBOM();checkSaved('',true);
+renderTabs();render();materialChange();renderBOM();checkSaved('',true);
 
 function showTubeClearance(){
+ let failed=false;
  try{
   const r=M.tubeClearance($('tubeOuter').value,$('tubeWall').value,$('tubeInner').value);
   const label={clearance:'Positive clearance',zero:'Zero clearance',interference:'Interference'}[r.status];
   $('tubeFitResult').textContent=label+' | Bore: '+fmt(r.bore,6)+' mm | Diametral: '+fmt(r.diametral,6)+' mm | Radial: '+fmt(r.radial,6)+' mm';
- }catch(e){$('tubeFitResult').textContent=e.message;}
+ }catch(e){failed=true;$('tubeFitResult').textContent=e.message;}
+ tieError('tubeFitResult',failed,inputsOf('tubeFitForm'));
 }
 $('tubeFitForm').addEventListener('submit',e=>{e.preventDefault();showTubeClearance();});
 $('tubeFitForm').addEventListener('input',showTubeClearance);

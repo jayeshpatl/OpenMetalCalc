@@ -362,6 +362,97 @@ async function checkSavedList(browser){
   }
 }
 
+// Only keys: no change of the page may drop the focus, since the next Tab would then start at its top.
+async function checkKeyboard(browser){
+  for(const filename of ['index.html','OpenMetalCalc.html']){
+    const p=await browser.newPage();
+    try{
+      const errors=[];p.on('pageerror',e=>errors.push(e.message));
+      await p.goto(pathToFileURL(path.resolve(__dirname,'..',filename)).href);
+      const focused=()=>p.evaluate(()=>{const e=document.activeElement;return e.getAttribute('aria-label')||e.id||e.textContent;});
+      const press=async keys=>{for(const key of keys)await p.keyboard.press(key);};
+      const described=()=>p.locator('[aria-describedby=error]').evaluateAll(all=>all.map(e=>e.id+(e.getAttribute('aria-invalid')?'!':'')));
+
+      // The shapes are one stop of Tab. The arrows go through them, and only Enter chooses, since that resets the dimensions.
+      await p.locator('#f_od').fill('70');
+      await press(['Shift+Tab','Shift+Tab']);
+      assert.equal(await focused(),'Pipe / tube',filename);
+      await press(['ArrowRight','ArrowDown']);
+      assert.equal(await focused(),'Pipe bend');
+      assert.equal(await p.getByRole('tab',{selected:true}).innerText(),'Pipe / tube');
+      assert.equal(await p.locator('#f_od').inputValue(),'70');
+      await press(['Enter']);
+      assert.equal(await focused(),'Pipe bend');
+      assert.equal(await p.getByRole('tab',{selected:true}).innerText(),'Pipe bend');
+      assert.equal(await p.locator('#f_angle').isVisible(),true);
+      await press(['Home','ArrowLeft']);
+      assert.equal(await focused(),'Hex bar');
+      await press(['ArrowRight']);
+      assert.equal(await focused(),'Pipe / tube');
+      await press(['End','ArrowUp']);
+      assert.equal(await focused(),'Rectangular bar');
+      await press(['ArrowRight','Space','Tab']);
+      assert.equal(await focused(),'f_af');
+      await press(['Shift+Tab']);
+      assert.equal(await focused(),'Hex bar');
+
+      // An error belongs to the inputs that cause it: the bad one, or all the dimensions that do not fit together.
+      await p.locator('#f_pieces').focus();
+      await p.keyboard.type('.5');
+      assert.deepEqual(await described(),['f_pieces!']);
+      await p.locator('#reset').focus();
+      await press(['Enter']);
+      assert.equal(await focused(),'reset');
+      assert.deepEqual(await described(),[]);
+      await p.getByRole('tab',{name:'Pipe / tube'}).click();
+      await p.locator('#f_t').fill('40');
+      assert.match(await p.locator('#error').innerText(),/half the outside diameter/);
+      assert.deepEqual(await described(),['f_od','f_t','f_length','f_pieces']);
+      await p.locator('#f_t').fill('4');
+      assert.deepEqual(await described(),[]);
+
+      // The same for the forms with a message of their own.
+      const own=async(input,message)=>{
+        await p.locator(input).fill('-1');
+        assert.equal(await p.locator('[aria-describedby='+message+'][aria-invalid=true]').evaluateAll(all=>all.map(e=>'#'+e.id).join()),input);
+        await p.locator(input).fill('1');
+        assert.equal(await p.locator('[aria-invalid]').count(),0);
+      };
+      await own('#availableMass','pieceRemainder');
+      await own('#tubeInner','tubeFitResult');
+      await p.getByRole('tab',{name:'Plate / flat stock'}).click();
+      await own('#cutGap','cutResult');
+      await p.getByRole('tab',{name:'Pipe / tube'}).click();
+
+      // A line removed gives the focus to the one that takes its place, the last one to the heading of the list.
+      const add=p.locator('#addBOM');
+      await add.focus();
+      await press(['Enter','Enter','Enter']);
+      assert.equal(await focused(),'addBOM');
+      await p.getByRole('button',{name:'Remove Pipe / tube line 2'}).focus();
+      await press(['Enter']);
+      assert.equal(await focused(),'Remove Pipe / tube line 2');
+      assert.equal(await p.locator('#bomStatus').innerText(),'Line removed.');
+      await press(['Enter']);
+      assert.equal(await focused(),'Remove Pipe / tube line 1');
+      await press(['Enter']);
+      assert.equal(await focused(),'bomTitle');
+      await press(['Tab']);
+      assert.equal(await focused(),'groupBOM');
+      await add.focus();
+      await press(['Enter']);
+      await p.locator('#clearBOM').focus();
+      await press(['Enter']);
+      assert.equal(await focused(),'bomTitle');
+
+      // Each change announces the total, not every row of the results.
+      assert.equal(await p.locator('#details').evaluate(e=>e.closest('[aria-live],[role=status]')),null);
+      assert.equal(await p.locator('#mainValue').evaluate(e=>e.closest('[role=status]').innerText.replace(/\s+/g,' ')),'Total theoretical weight 5.474 kg');
+      assert.deepEqual(errors,[]);
+    }finally{await p.close();}
+  }
+}
+
 (async()=>{
   const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
   try{
@@ -411,6 +502,7 @@ async function checkSavedList(browser){
     await checkPieces(browser);
     await checkTubeClearance(browser);
     await checkSavedList(browser);
+    await checkKeyboard(browser);
     console.log('Browser smoke tests passed (including Pieces on all shapes, both builds and viewports).');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
